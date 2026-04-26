@@ -1,0 +1,306 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>АИС Столовая</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: 'Segoe UI', Arial, sans-serif; background: #f5f5f5; color: #333; }
+    .header { background: #2e7d32; color: white; padding: 12px 20px; display: flex; justify-content: space-between; align-items: center; }
+    .header h1 { font-size: 20px; }
+    .header button { background: rgba(255,255,255,0.2); color: white; border: none; padding: 6px 14px; border-radius: 4px; cursor: pointer; }
+    .nav { background: #388e3c; display: flex; gap: 0; }
+    .nav button { background: none; color: white; border: none; padding: 10px 18px; cursor: pointer; font-size: 14px; }
+    .nav button:hover, .nav button.active { background: rgba(255,255,255,0.15); }
+    .container { max-width: 900px; margin: 20px auto; padding: 0 16px; }
+    .card { background: white; border-radius: 8px; padding: 20px; margin-bottom: 16px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); }
+    .card h2 { margin-bottom: 12px; color: #2e7d32; font-size: 18px; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { padding: 8px 12px; border: 1px solid #ddd; text-align: left; font-size: 14px; }
+    th { background: #e8f5e9; }
+    input, select { padding: 8px; border: 1px solid #ccc; border-radius: 4px; font-size: 14px; width: 100%; }
+    .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; }
+    .btn-green { background: #2e7d32; color: white; }
+    .btn-red { background: #c62828; color: white; }
+    .btn-blue { background: #1565c0; color: white; }
+    .form-row { display: flex; gap: 10px; margin-bottom: 10px; align-items: end; }
+    .form-row > div { flex: 1; }
+    .form-row label { display: block; font-size: 12px; color: #666; margin-bottom: 4px; }
+    .login-box { max-width: 360px; margin: 80px auto; }
+    .login-box input { margin-bottom: 10px; }
+    .msg { padding: 8px; border-radius: 4px; margin-bottom: 10px; font-size: 13px; }
+    .msg-ok { background: #e8f5e9; color: #2e7d32; }
+    .msg-err { background: #ffebee; color: #c62828; }
+    .low-stock { background: #fff3e0; }
+    #app { min-height: 100vh; }
+  </style>
+</head>
+<body>
+<div id="app"></div>
+
+<script>
+const API = '/api';
+let token = localStorage.getItem('token') || '';
+let userRole = localStorage.getItem('role') || '';
+let userLogin = localStorage.getItem('login') || '';
+let currentTab = 'menu';
+
+function api(method, url, body) {
+  return fetch(API + url, {
+    method,
+    headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined,
+  }).then(r => r.json());
+}
+
+function render() {
+  if (!token) { renderLogin(); return; }
+  const app = document.getElementById('app');
+  app.innerHTML = `
+    <div class="header">
+      <h1>АИС «Столовая»</h1>
+      <div>
+        <span style="margin-right:12px;font-size:13px">${userLogin} (${userRole})</span>
+        <button onclick="logout()">Выйти</button>
+      </div>
+    </div>
+    <div class="nav">
+      <button class="${currentTab==='menu'?'active':''}" onclick="switchTab('menu')">Меню</button>
+      ${userRole !== 'employee' ? `
+        <button class="${currentTab==='dishes'?'active':''}" onclick="switchTab('dishes')">Блюда</button>
+        <button class="${currentTab==='stock'?'active':''}" onclick="switchTab('stock')">Склад</button>
+        <button class="${currentTab==='orders'?'active':''}" onclick="switchTab('orders')">Заказы</button>
+      ` : `
+        <button class="${currentTab==='myorder'?'active':''}" onclick="switchTab('myorder')">Мой заказ</button>
+      `}
+    </div>
+    <div class="container" id="content"></div>
+  `;
+  loadTab();
+}
+
+function switchTab(tab) { currentTab = tab; render(); }
+
+function renderLogin() {
+  document.getElementById('app').innerHTML = `
+    <div class="login-box card">
+      <h2>Вход в АИС «Столовая»</h2>
+      <div id="login-msg"></div>
+      <label>Логин</label>
+      <input id="l-login" placeholder="Логин">
+      <label>Пароль</label>
+      <input id="l-pass" type="password" placeholder="Пароль">
+      <div style="display:flex;gap:8px;margin-top:8px">
+        <button class="btn btn-green" onclick="doLogin()">Войти</button>
+        <button class="btn btn-blue" onclick="doRegister()">Регистрация</button>
+      </div>
+    </div>
+  `;
+}
+
+async function doLogin() {
+  const login = document.getElementById('l-login').value;
+  const password = document.getElementById('l-pass').value;
+  const res = await api('POST', '/auth/login', { login, password });
+  if (res.token) {
+    token = res.token; userRole = res.role; userLogin = res.login;
+    localStorage.setItem('token', token);
+    localStorage.setItem('role', userRole);
+    localStorage.setItem('login', userLogin);
+    render();
+  } else {
+    document.getElementById('login-msg').innerHTML = `<div class="msg msg-err">${res.error}</div>`;
+  }
+}
+
+async function doRegister() {
+  const login = document.getElementById('l-login').value;
+  const password = document.getElementById('l-pass').value;
+  const role = prompt('Роль (cook / employee / admin):', 'employee');
+  const res = await api('POST', '/auth/register', { login, password, role });
+  if (res.id) {
+    document.getElementById('login-msg').innerHTML = `<div class="msg msg-ok">Создан пользователь ${res.login}. Теперь войдите.</div>`;
+  } else {
+    document.getElementById('login-msg').innerHTML = `<div class="msg msg-err">${res.error}</div>`;
+  }
+}
+
+function logout() {
+  token = ''; userRole = ''; userLogin = '';
+  localStorage.clear();
+  render();
+}
+
+async function loadTab() {
+  const c = document.getElementById('content');
+  if (currentTab === 'menu') await renderMenu(c);
+  else if (currentTab === 'dishes') await renderDishes(c);
+  else if (currentTab === 'stock') await renderStock(c);
+  else if (currentTab === 'orders') await renderOrders(c);
+  else if (currentTab === 'myorder') await renderMyOrder(c);
+}
+
+// === MENU ===
+async function renderMenu(c) {
+  const today = new Date().toISOString().slice(0,10);
+  const res = await api('GET', `/menu?date=${today}`);
+  const items = res.MenuItems || [];
+  c.innerHTML = `
+    <div class="card">
+      <h2>Меню на ${today}</h2>
+      ${items.length === 0 ? '<p>Меню на сегодня не составлено</p>' : `
+        <table>
+          <tr><th>Блюдо</th><th>Категория</th><th>Вес, г</th><th>Цена, ₽</th><th>Порций</th></tr>
+          ${items.map(i => `<tr>
+            <td>${i.Dish?.name || '—'}</td>
+            <td>${i.Dish?.category || ''}</td>
+            <td>${i.Dish?.weight || ''}</td>
+            <td>${i.Dish?.price || ''}</td>
+            <td>${i.portions}</td>
+          </tr>`).join('')}
+        </table>
+      `}
+    </div>
+  `;
+}
+
+// === DISHES ===
+async function renderDishes(c) {
+  const dishes = await api('GET', '/dishes');
+  c.innerHTML = `
+    <div class="card">
+      <h2>Справочник блюд</h2>
+      <div class="form-row">
+        <div><label>Название</label><input id="d-name"></div>
+        <div><label>Категория</label>
+          <select id="d-cat"><option>первое</option><option>второе</option><option>напиток</option><option>выпечка</option><option>салат</option></select>
+        </div>
+        <div><label>Вес, г</label><input id="d-weight" type="number" value="200"></div>
+        <div><label>Цена, ₽</label><input id="d-price" type="number" value="0"></div>
+        <div><label>&nbsp;</label><button class="btn btn-green" onclick="addDish()">Добавить</button></div>
+      </div>
+      <table>
+        <tr><th>Название</th><th>Категория</th><th>Вес</th><th>Цена</th><th></th></tr>
+        ${dishes.map(d => `<tr>
+          <td>${d.name}</td><td>${d.category}</td><td>${d.weight} г</td><td>${d.price} ₽</td>
+          <td><button class="btn btn-red" onclick="delDish(${d.id})">✕</button></td>
+        </tr>`).join('')}
+      </table>
+    </div>
+  `;
+}
+
+async function addDish() {
+  const name = document.getElementById('d-name').value;
+  const category = document.getElementById('d-cat').value;
+  const weight = +document.getElementById('d-weight').value;
+  const price = +document.getElementById('d-price').value;
+  if (!name) return alert('Введите название');
+  await api('POST', '/dishes', { name, category, weight, price });
+  loadTab();
+}
+
+async function delDish(id) {
+  if (confirm('Удалить блюдо?')) { await api('DELETE', `/dishes/${id}`); loadTab(); }
+}
+
+// === STOCK ===
+async function renderStock(c) {
+  const stocks = await api('GET', '/stock');
+  c.innerHTML = `
+    <div class="card">
+      <h2>Склад</h2>
+      <div class="form-row">
+        <div><label>Название продукта</label><input id="s-name"></div>
+        <div><label>Ед. изм.</label><input id="s-unit" value="кг"></div>
+        <div><label>&nbsp;</label><button class="btn btn-green" onclick="addIngredient()">Добавить продукт</button></div>
+      </div>
+      <table>
+        <tr><th>Продукт</th><th>Ед.</th><th>Остаток</th><th>Приход</th><th></th></tr>
+        ${stocks.map(s => `<tr class="${s.current_qty < (s.Ingredient?.min_stock||0) ? 'low-stock' : ''}">
+          <td>${s.Ingredient?.name || '—'}</td>
+          <td>${s.Ingredient?.unit || ''}</td>
+          <td>${s.current_qty}</td>
+          <td><input type="number" id="inc-${s.IngredientId}" style="width:80px" value="0"></td>
+          <td><button class="btn btn-blue" onclick="doIncome(${s.IngredientId})">+Приход</button></td>
+        </tr>`).join('')}
+      </table>
+    </div>
+  `;
+}
+
+async function addIngredient() {
+  const name = document.getElementById('s-name').value;
+  const unit = document.getElementById('s-unit').value;
+  if (!name) return alert('Введите название');
+  await api('POST', '/stock/ingredient', { name, unit });
+  loadTab();
+}
+
+async function doIncome(ingredientId) {
+  const qty = +document.getElementById('inc-' + ingredientId).value;
+  if (qty <= 0) return alert('Укажите количество');
+  await api('POST', '/stock/income', { ingredientId, qty });
+  loadTab();
+}
+
+// === ORDERS ===
+async function renderOrders(c) {
+  const today = new Date().toISOString().slice(0,10);
+  const res = await api('GET', `/orders/summary?date=${today}`);
+  c.innerHTML = `
+    <div class="card">
+      <h2>Заказы на ${today}</h2>
+      <p>Всего заказов: ${res.orders_count || 0} | Сумма: ${res.total_sum || 0} ₽</p>
+      ${Object.keys(res.dishes || {}).length ? `
+        <table>
+          <tr><th>Блюдо</th><th>Заказано порций</th></tr>
+          ${Object.entries(res.dishes).map(([name, qty]) => `<tr><td>${name}</td><td>${qty}</td></tr>`).join('')}
+        </table>
+      ` : '<p>Заказов пока нет</p>'}
+    </div>
+  `;
+}
+
+// === MY ORDER (employee) ===
+async function renderMyOrder(c) {
+  const today = new Date().toISOString().slice(0,10);
+  const menu = await api('GET', `/menu?date=${today}`);
+  const items = menu.MenuItems || [];
+  c.innerHTML = `
+    <div class="card">
+      <h2>Заказать обед (${today})</h2>
+      ${items.length === 0 ? '<p>Меню на сегодня не составлено</p>' : `
+        <table>
+          <tr><th>Блюдо</th><th>Цена</th><th>Кол-во</th></tr>
+          ${items.map(i => `<tr>
+            <td>${i.Dish?.name||'—'}</td>
+            <td>${i.Dish?.price||0} ₽</td>
+            <td><input type="number" min="0" value="0" id="ord-${i.Dish?.id}" style="width:60px"></td>
+          </tr>`).join('')}
+        </table>
+        <button class="btn btn-green" style="margin-top:10px" onclick="placeOrder([${items.map(i=>i.Dish?.id).join(',')}])">Заказать</button>
+        <div id="order-msg" style="margin-top:8px"></div>
+      `}
+    </div>
+  `;
+}
+
+async function placeOrder(dishIds) {
+  const items = [];
+  for (const id of dishIds) {
+    const qty = +document.getElementById('ord-' + id)?.value || 0;
+    if (qty > 0) items.push({ dishId: id, quantity: qty });
+  }
+  if (!items.length) return alert('Выберите хотя бы одно блюдо');
+  const res = await api('POST', '/orders', { items });
+  document.getElementById('order-msg').innerHTML = res.orderId
+    ? `<div class="msg msg-ok">Заказ #${res.orderId} оформлен. Сумма: ${res.total_price} ₽</div>`
+    : `<div class="msg msg-err">${res.error}</div>`;
+}
+
+render();
+</script>
+</body>
+</html>
